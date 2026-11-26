@@ -1,55 +1,48 @@
-# SceneExtractor — Setup Guide
+# Setup Guide
 
-Complete instructions for running SceneExtractor locally and via Docker.
+Step-by-step instructions for running SceneExtractor on your local machine.
 
 ---
 
 ## Prerequisites
 
-| Tool               | Version   | Purpose                          |
-|--------------------|-----------|----------------------------------|
-| Docker & Compose   | Latest    | Infrastructure services          |
-| Go                 | 1.23+     | Orchestrator API                 |
-| Python             | 3.10+     | Worker & Search API              |
-| Node.js            | 20+       | Next.js frontend                 |
-| FFmpeg             | Latest    | Video/subtitle processing        |
+| Tool | Version | Install |
+|---|---|---|
+| Docker & Compose | Latest | [docker.com](https://www.docker.com/products/docker-desktop/) |
+| Go | 1.23+ | [go.dev](https://go.dev/dl/) |
+| Python | 3.10+ | [python.org](https://www.python.org/downloads/) |
+| Node.js | 20+ | [nodejs.org](https://nodejs.org/) |
+| FFmpeg | Latest | [ffmpeg.org](https://ffmpeg.org/download.html) |
+
+**Verify your installs:**
+
+```bash
+docker --version && docker compose version
+go version
+python --version
+node --version
+ffmpeg -version
+```
+
+> [!TIP]
+> **Windows users** can install FFmpeg via `winget install Gyan.FFmpeg`.
 
 ---
 
-## Option 1 — Full Docker (Recommended)
+## Option A — Full Docker
 
-Spin up **everything** (infra + app) in containers with a single command.
+Spin up everything (infrastructure + application services) in containers.
 
 ```bash
 cd infra
 docker compose up -d --build
 ```
 
-This starts:
-- **PostgreSQL 16** — job metadata store
-- **Redis** — job queue
-- **MinIO** — S3-compatible object storage (auto-creates `scene-uploads` and `scene-results` buckets)
-- **Go Orchestrator** — REST API for uploads and queries
-- **Python Worker** — media processing, embedding, and indexing
-- **Search API** — FastAPI semantic search endpoint
-- **pgAdmin** — database management UI
-
-### Access Points
-
-| Service            | URL                         | Credentials                  |
-|--------------------|-----------------------------|------------------------------|
-| Frontend           | http://localhost:3000        | —                            |
-| Orchestrator API   | http://localhost:8080        | —                            |
-| Search API         | http://localhost:8000        | —                            |
-| MinIO Console      | http://localhost:9001        | `minioadmin` / `minioadmin`  |
-| pgAdmin            | http://localhost:5050        | `admin@example.com` / `admin`|
-
-> [!NOTE]
-> The frontend is **not** included in the `infra/docker-compose.yml`. Run it separately (see [Frontend](#3-frontend) below) or add your own service entry.
+This starts PostgreSQL, Redis, MinIO, the Go orchestrator, Python worker, and Search API. The **frontend** is not included — run it separately (see [Frontend](#5-frontend) below).
 
 ---
 
-## Option 2 — Hybrid Local Development
+## Option B — Hybrid Local Development (Recommended)
 
 Run infrastructure in Docker and application services natively for faster iteration.
 
@@ -58,23 +51,15 @@ Run infrastructure in Docker and application services natively for faster iterat
 ```bash
 cd local
 docker compose up -d
+docker compose ps          # wait until all services are "healthy"
 ```
 
-Services started:
-
-| Service    | Host Port | Internal Port | Notes                        |
-|------------|-----------|---------------|------------------------------|
-| PostgreSQL | `5433`    | `5432`        | DB: `scene_seeker`           |
-| Redis      | `6380`    | `6379`        | In-memory, no persistence    |
-| MinIO      | `9000`    | `9000`        | API endpoint                 |
-| MinIO UI   | `9001`    | `9001`        | Web console                  |
-| pgAdmin    | `5050`    | `80`          | DB admin UI                  |
-
-Wait for health checks to pass:
-
-```bash
-docker compose ps   # all services should be "healthy"
-```
+| Service | Host Port | Purpose |
+|---|---|---|
+| PostgreSQL | `5433` | Job metadata |
+| Redis | `6380` | Job queue |
+| MinIO | `9000` / `9001` | Object storage / Web console |
+| pgAdmin | `5050` | Database admin UI |
 
 ---
 
@@ -82,21 +67,16 @@ docker compose ps   # all services should be "healthy"
 
 ```bash
 cd go
-
-# Install dependencies
 go mod download
-
-# Create .env (if not present — copy from local/.env.orchestrator)
-cp ../local/.env.orchestrator .env
-
-# Run
 go run ./cmd/orchestrator
 ```
 
-The orchestrator will listen on **http://localhost:8080**.
+Listens on **http://localhost:8080**.
 
 <details>
-<summary><strong>Environment variables</strong> (<code>.env</code>)</summary>
+<summary>Environment variables</summary>
+
+Create `go/.env` (or copy from `local/.env.orchestrator`):
 
 ```env
 PG_HOST=localhost
@@ -120,25 +100,19 @@ WORKER_SEARCH_ADDR=http://localhost:8000
 
 ```bash
 cd worker
-
-# Create virtual environment
 python -m venv venv
-source venv/bin/activate        # Linux/macOS
+source venv/bin/activate        # Linux / macOS
 # venv\Scripts\Activate.ps1     # Windows PowerShell
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Create .env (if not present)
-cp ../local/.env.worker .env
-
-# Run worker
 cd src
 python -m scene_seeker_worker.worker
 ```
 
 <details>
-<summary><strong>Environment variables</strong> (<code>.env</code>)</summary>
+<summary>Environment variables</summary>
+
+Create `worker/.env` (or copy from `local/.env.worker`):
 
 ```env
 REDIS_ADDR=localhost:6380
@@ -152,35 +126,23 @@ PG_PASS=scene_pass
 PG_DB=scene_seeker
 S3_BUCKET_UPLOADS=scene-uploads
 S3_BUCKET_RESULTS=scene-results
-WORKER_GRPC_PORT=50051
 ```
 </details>
-
-> [!IMPORTANT]
-> FFmpeg must be installed on your system for the worker to process videos. Install via your package manager:
-> ```bash
-> # Ubuntu/Debian
-> sudo apt install ffmpeg
->
-> # macOS
-> brew install ffmpeg
-> ```
 
 ---
 
 ### 4. Search API
 
-The search API is a separate FastAPI service built from the same worker codebase:
+Uses the same virtualenv as the worker:
 
 ```bash
 cd worker
 source venv/bin/activate
-
 cd src
 uvicorn scene_seeker_worker.search_api:app --host 0.0.0.0 --port 8000
 ```
 
-Accessible at **http://localhost:8000**.
+Docs available at **http://localhost:8000/docs**.
 
 ---
 
@@ -188,14 +150,7 @@ Accessible at **http://localhost:8000**.
 
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Create .env.local (if not present)
-echo 'NEXT_PUBLIC_API_URL=http://localhost:8080' > .env.local
-
-# Run dev server
 npm run dev
 ```
 
@@ -203,53 +158,39 @@ Open **http://localhost:3000**.
 
 ---
 
-## Database
+## Windows Quick-Start Scripts
 
-The PostgreSQL schema is auto-applied on first boot via the migration file at `infra/migrations/001_create_jobs.sql`.
+PowerShell scripts in `local/` automate the above steps:
 
-### Connecting via psql
+| Script | What it does |
+|---|---|
+| `1-start-infra.ps1` | Starts Docker infrastructure |
+| `2-start-orchestrator.ps1` | Runs the Go orchestrator |
+| `3-start-worker.ps1` | Runs the Python worker |
+| `4-start-frontend.ps1` | Runs the Next.js dev server |
+| `5-start-search-api.ps1` | Runs the FastAPI search service |
+| `stop-all.ps1` | Stops everything |
 
-```bash
-docker exec -it local-postgres-1 psql -U scene_user -d scene_seeker
-```
+Run each in a separate PowerShell terminal:
 
-### Connecting via pgAdmin
-
-1. Open http://localhost:5050
-2. Login: `admin@example.com` / `admin`
-3. Add server → Host: `postgres` (or `localhost`), Port: `5432` (or `5433` from host), User: `scene_user`, Password: `scene_pass`
-
----
-
-## MinIO (Object Storage)
-
-### Web Console
-
-Open http://localhost:9001 — login with `minioadmin` / `minioadmin`.
-
-### CLI (`mc`)
-
-```bash
-mc alias set local http://localhost:9000 minioadmin minioadmin
-mc ls local/scene-uploads
-mc ls local/scene-results
+```powershell
+cd local
+.\1-start-infra.ps1
+# ... open new terminals for each subsequent script
 ```
 
 ---
 
-## API Quick Reference
+## Access Points
 
-```bash
-# Upload a video
-curl -X POST http://localhost:8080/upload \
-  -H "Content-Length: $(stat -c%s video.mkv)" \
-  --data-binary @video.mkv
-
-# Search for a clip
-curl -X POST http://localhost:8080/query_clip \
-  -H "Content-Type: application/json" \
-  -d '{"query": "hello world", "clip_duration": 15}'
-```
+| Service | URL | Credentials |
+|---|---|---|
+| Frontend | http://localhost:3000 | — |
+| Orchestrator API | http://localhost:8080 | — |
+| Search API Docs | http://localhost:8000/docs | — |
+| MinIO Console | http://localhost:9001 | `minioadmin` / `minioadmin` |
+| pgAdmin | http://localhost:5050 | `admin@example.com` / `admin` |
+| PostgreSQL | `localhost:5433` | `scene_user` / `scene_pass` |
 
 ---
 
@@ -257,17 +198,16 @@ curl -X POST http://localhost:8080/query_clip \
 
 ### Port conflicts
 
-Default host ports are `5433`, `6380`, `9000`, `9001`, `5050`. If any collide, edit the `ports` mapping in the relevant `docker-compose.yml` and update the corresponding `.env` files.
+Default host ports: `5433`, `6380`, `9000`, `9001`, `5050`. If any collide, edit the `ports` mapping in `local/docker-compose.yml` and update the corresponding `.env` files.
 
 ### Worker not processing jobs
 
 ```bash
-# Verify Redis is reachable
-docker exec -it local-redis-1 redis-cli ping     # → PONG
-
-# Check queue length
+docker exec -it local-redis-1 redis-cli ping          # → PONG
 docker exec -it local-redis-1 redis-cli LLEN scene_jobs
 ```
+
+If the queue grows but never drains, check the worker terminal for Python or FFmpeg errors.
 
 ### Full reset
 
@@ -275,30 +215,4 @@ docker exec -it local-redis-1 redis-cli LLEN scene_jobs
 cd local
 docker compose down -v          # wipes all data volumes
 docker compose up -d            # fresh start
-
-# Also clean build artifacts
-rm -rf ../worker/venv ../frontend/node_modules ../frontend/.next
-```
-
----
-
-## Project Structure
-
-```
-scenextracter/
-├── frontend/          # Next.js 16 + TailwindCSS 4
-├── go/                # Go orchestrator (Gin framework)
-│   ├── cmd/orchestrator/
-│   └── internal/
-├── worker/            # Python worker + Search API
-│   └── src/scene_seeker_worker/
-├── infra/             # Full Docker Compose (all services)
-│   ├── docker-compose.yml
-│   └── migrations/
-├── local/             # Hybrid dev setup (infra-only Docker)
-│   ├── docker-compose.yml
-│   ├── .env.orchestrator
-│   ├── .env.worker
-│   └── *.ps1 scripts
-└── README.md
 ```
